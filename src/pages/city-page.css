@@ -1,0 +1,931 @@
+/* Only for the city page. Colors and buttons come from index.css. */
+
+/* The colors of the map. The canvas reads them from here, see drawing.js. */
+.city-page {
+  --street-small: #d5dff2;
+  --street-medium: #bccae8;
+  --street-main: #9db0da;
+
+  /* How slow the streets are. The worst jam stands out the most: on white that
+     is the darkest color, and on black the brightest. */
+  --flows: #ffb0d2;
+  --slow: #ff3d8b;
+  --jam: #7d0a40;
+
+  --busier: #ff3d8b;
+  --quieter: #2f7de1;
+
+  /* How light the first and the last junction of a search are, in percent. */
+  --search-first: 68;
+  --search-last: 30;
+}
+
+[data-theme='dark'] .city-page {
+  --street-small: #1c2338;
+  --street-medium: #29345a;
+  --street-main: #3d4b7a;
+  --flows: #8a3563;
+  --jam: #ffd0e3;
+  --quieter: #4b97f5;
+  --search-first: 30;
+  --search-last: 62;
+}
+
+.city-page header {
+  display: grid;
+  grid-template-columns: 270px minmax(0, 1fr);
+  align-items: center;
+  gap: 12px 32px;
+  padding: 12px var(--gutter);
+  border-bottom: 1px solid var(--rule);
+}
+
+.city-page h1 {
+  font-size: 1.5rem;
+}
+
+/* ---------- The three views ---------- */
+
+.view-links {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.view-links a {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 8px 12px 8px 8px;
+  border: 2px solid var(--rule);
+  border-radius: 8px;
+  line-height: 1.3;
+  text-decoration: none;
+}
+
+.view-links a:hover {
+  border-color: var(--ink);
+}
+
+.view-links a[aria-current] {
+  border-color: var(--ink);
+  color: var(--paper);
+  background: var(--ink);
+}
+
+.view-links strong {
+  display: block;
+  font-size: 1.125rem;
+  font-weight: 750;
+}
+
+.view-text {
+  font-size: 0.9375rem;
+}
+
+.view-picture {
+  flex: none;
+  width: 60px;
+  border-radius: 4px;
+  background: var(--paper);
+}
+
+.next-view {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 16px;
+  padding-top: 14px;
+  border-top: 1px solid var(--rule);
+}
+
+.lab .notes .next-view {
+  margin-top: 20px;
+}
+
+.next-view a {
+  padding: 6px 14px;
+  border: 1px solid var(--ink);
+  border-radius: 6px;
+  font-weight: 700;
+  text-decoration: none;
+}
+
+.next-view a:hover {
+  color: var(--paper);
+  background: var(--ink);
+}
+
+.city-status {
+  padding: 40px var(--gutter);
+  font-size: 1.125rem;
+}
+
+/* The big map on the left, notes on the right. The map is not taller than the
+   window, unless that would make it too small. (346px is the menu, the title,
+   the caption and the hours. The player needs a bit more.) */
+.lab {
+  --around-map: 346px;
+  display: grid;
+  grid-template-columns:
+    minmax(0, max(620px, calc((100svh - var(--around-map)) * 1.455)))
+    minmax(460px, 1fr);
+}
+
+.lab:has(.player) {
+  --around-map: 407px;
+}
+
+.lab .notes {
+  grid-area: auto;
+  padding-top: 22px;
+}
+
+.lab .notes > *,
+.lab .notes > div > * {
+  max-width: 460px;
+}
+
+/* ---------- Map ---------- */
+
+.city-map {
+  position: relative;
+  overflow: hidden;
+}
+
+.map-layers {
+  position: absolute;
+  inset: 0;
+  touch-action: pan-y; /* one finger still scrolls the page... */
+  user-select: none;
+}
+
+.map-layers.zoomed {
+  cursor: grab;
+  touch-action: none; /* ...until you zoom in, then it moves the map */
+}
+
+.map-layers.zoomed:active {
+  cursor: grabbing;
+}
+
+.zoom-buttons {
+  position: absolute;
+  top: 12px;
+  left: 12px;
+  display: flex;
+  gap: 6px;
+}
+
+.zoom-buttons button {
+  min-width: 40px;
+  background: var(--paper);
+  opacity: 1; /* also when disabled, otherwise you see the map behind it */
+}
+
+/* All layers of the map lie exactly on top of each other. */
+.city-map canvas,
+.street-line {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+
+.street-names {
+  pointer-events: none;
+}
+
+.street-line path {
+  fill: none;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  vector-effect: non-scaling-stroke; /* same thickness on every map size */
+}
+
+.pointed-street path {
+  stroke: #ffc800;
+  stroke-width: 7;
+  opacity: 0.85;
+}
+
+.street-line.closed path {
+  stroke: var(--ink);
+  stroke-width: 7;
+}
+
+.map-marker {
+  position: absolute;
+  z-index: 1; /* above the street names */
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  border: 2px solid var(--paper);
+  border-radius: 50%;
+  color: var(--paper);
+  background: var(--ink);
+  font-size: 1.125rem;
+  font-weight: 800;
+  line-height: 1;
+  translate: -50% -50%;
+  cursor: grab;
+  touch-action: none; /* dragging moves the marker instead of the page */
+  user-select: none;
+}
+
+.map-marker:active {
+  cursor: grabbing;
+}
+
+.marker-hint {
+  position: absolute;
+  left: calc(100% + 6px);
+  padding: 5px 9px;
+  border-radius: 6px;
+  background: var(--ink);
+  font-size: 0.9375rem;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.map-caption {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 14px;
+  padding: 10px var(--gutter);
+  border-top: 1px solid var(--rule);
+}
+
+.map-caption p {
+  flex: 1 1 200px;
+}
+
+/* One line, so nothing jumps when you point at a street with a long name. */
+.lab .map-caption p {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* ---------- The player under a search ---------- */
+
+.city-page .player {
+  gap: 10px 24px;
+  padding-block: 11px;
+  border-top: 1px solid var(--rule);
+}
+
+/* Like a video player: the timeline is as wide as the map. A long slider makes
+   it easier to stop at the right step. */
+.lab .player {
+  display: grid;
+  grid-template:
+    'slider slider'
+    'buttons buttons'
+    'step speed'
+    / auto minmax(0, 1fr);
+  gap: 6px 24px;
+  padding-block: 8px 10px;
+}
+
+.lab .timeline {
+  display: contents; /* its text and its slider are in different rows */
+}
+
+.lab .timeline > input {
+  grid-area: slider;
+}
+
+.lab .timeline-text {
+  grid-area: step;
+}
+
+.lab .player-buttons {
+  grid-area: buttons;
+}
+
+.lab .player-buttons button:last-child {
+  margin-left: auto;
+}
+
+.lab .speed-bar {
+  grid-area: speed;
+}
+
+.speed-bar {
+  display: flex;
+  flex: 1 1 250px;
+  min-width: 0; /* the slider may get smaller on a phone */
+  align-items: center;
+  gap: 10px;
+}
+
+.speed-text {
+  min-width: 11em; /* so the slider keeps its size while you drag it */
+  font-variant-numeric: tabular-nums;
+}
+
+.way-so-far path {
+  stroke: var(--path);
+  stroke-width: 4;
+}
+
+.current-junction {
+  position: absolute;
+  z-index: 2; /* above A and B */
+  width: 18px;
+  height: 18px;
+  border: 4px solid var(--ink);
+  border-radius: 50%;
+  background: var(--paper);
+  translate: -50% -50%;
+  pointer-events: none;
+}
+
+.step-text {
+  position: absolute;
+  z-index: 2;
+  right: 12px;
+  bottom: 12px;
+  max-width: 340px;
+  padding: 7px 12px 8px;
+  border: 2px solid var(--ink);
+  border-radius: 8px;
+  background: var(--paper);
+  line-height: 1.35;
+  pointer-events: none; /* you can still move the map behind it */
+}
+
+.step-text.at-top {
+  top: 12px;
+  bottom: auto;
+}
+
+.step-text strong {
+  display: block;
+  font-weight: 750;
+}
+
+.map-caption .legend {
+  padding: 0;
+}
+
+.line-swatch {
+  width: 22px;
+  border-top: 4px solid;
+}
+
+.line-swatch.flows {
+  color: var(--flows);
+}
+
+.line-swatch.slow {
+  color: var(--slow);
+}
+
+.line-swatch.jam {
+  color: var(--jam);
+}
+
+.line-swatch.busier {
+  color: var(--busier);
+}
+
+.line-swatch.quieter {
+  color: var(--quieter);
+}
+
+.line-swatch.closed {
+  border-width: 7px;
+  color: var(--ink);
+}
+
+/* ---------- Waiting for a calculation ---------- */
+
+.waiting-bubble {
+  position: absolute;
+  z-index: 2;
+  top: 42%;
+  left: 50%;
+  display: grid;
+  justify-items: center;
+  gap: 8px;
+  width: min(300px, 80%);
+  padding: 14px 18px 16px;
+  border: 2px solid var(--ink);
+  border-radius: 18px;
+  background: var(--paper);
+  line-height: 1.35;
+  text-align: center;
+  text-wrap: balance;
+  translate: -50% -50%;
+  pointer-events: none; /* you can still use the map behind it */
+  animation: pop 220ms ease-out;
+}
+
+/* The tail of the speech bubble: a square, turned, with two borders. */
+.waiting-bubble::after,
+.hour-bubble::after {
+  content: '';
+  position: absolute;
+  bottom: -9px;
+  left: calc(50% - 8px);
+  width: 14px;
+  height: 14px;
+  border: solid var(--ink);
+  border-width: 0 2px 2px 0;
+  background: var(--paper);
+  rotate: 45deg;
+}
+
+.waiting-bubble strong {
+  font-size: 1.25rem;
+  font-weight: 800;
+}
+
+/* One dot for every step of the calculation. */
+.waiting-steps {
+  display: flex;
+  gap: 8px;
+}
+
+.waiting-steps span {
+  width: 14px;
+  height: 14px;
+  border: 2px solid var(--path);
+  border-radius: 50%;
+}
+
+.waiting-steps .done {
+  background: var(--path);
+}
+
+.waiting-steps .busy {
+  animation: fill 900ms ease-in-out infinite alternate;
+}
+
+/* The small bubble above one hour. */
+.hour-bubble {
+  position: absolute;
+  left: 50%;
+  display: flex;
+  gap: 2px;
+  padding: 3px 4px;
+  border: 1px solid var(--ink);
+  border-radius: 7px;
+  background: var(--paper);
+  translate: -50% 0;
+}
+
+.hour-bubble::after {
+  bottom: -3px;
+  left: calc(50% - 3px);
+  width: 5px;
+  height: 5px;
+  border-width: 0 1px 1px 0;
+}
+
+.hour-bubble i {
+  width: 3px;
+  height: 3px;
+  border-radius: 50%;
+  background: var(--ink);
+  animation: hop 900ms ease-in-out infinite;
+}
+
+.hour-bubble i:nth-child(2) {
+  animation-delay: 150ms;
+}
+
+.hour-bubble i:nth-child(3) {
+  animation-delay: 300ms;
+}
+
+@keyframes pop {
+  from {
+    opacity: 0;
+    scale: 0.85;
+  }
+}
+
+@keyframes fill {
+  to {
+    background: var(--path);
+  }
+}
+
+@keyframes hop {
+  30% {
+    translate: 0 -2px;
+  }
+  60% {
+    translate: 0 0;
+  }
+}
+
+/* ---------- The 24 hours ---------- */
+
+.hour-picker {
+  padding: 10px var(--gutter) 16px;
+  border-top: 1px solid var(--rule);
+}
+
+.hour-picker-text {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+}
+
+.hours {
+  position: relative;
+  container-type: inline-size; /* so 100cqw is the width of all 24 bars */
+  display: grid;
+  grid-template-columns: repeat(24, minmax(0, 1fr));
+  margin-top: 20px; /* room for the bubbles */
+}
+
+.hour-bar {
+  position: relative; /* for the bubble above it */
+  display: flex;
+  align-items: flex-end;
+  height: 44px;
+  margin: 0 1.5px;
+  border-bottom: 2px solid var(--ink);
+}
+
+.hour-bar .fill {
+  width: 100%;
+  min-height: 2px;
+  background: var(--rule);
+  transition: height 250ms;
+}
+
+.hour-bar .flows {
+  background: var(--flows);
+}
+
+.hour-bar .slow {
+  background: var(--slow);
+}
+
+.hour-bar .jam {
+  background: var(--jam);
+}
+
+.hour-bar .trip-time {
+  background: var(--explored);
+}
+
+.hour-name {
+  display: block;
+  margin: 3px 1.5px 0;
+  border-radius: 4px;
+  font-size: 0.875rem;
+  line-height: 1.5;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}
+
+.hours .selected .hour-name {
+  color: var(--paper);
+  background: var(--ink);
+  font-weight: 700;
+}
+
+.hours .selected .hour-bar {
+  background: color-mix(in srgb, var(--rule) 55%, transparent);
+}
+
+/* The slider is invisible, but it receives all clicks and touches. Its handle
+   is exactly as wide as one bar, so clicking on a bar selects that hour. */
+.hours input {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  opacity: 0;
+  cursor: pointer;
+}
+
+.hours input::-webkit-slider-thumb {
+  width: calc(100cqw / 24);
+}
+
+.hours input::-moz-range-thumb {
+  width: calc(100cqw / 24);
+}
+
+.hours:has(input:focus-visible) {
+  outline: 3px solid var(--ink);
+  outline-offset: 4px;
+}
+
+/* ---------- Notes ---------- */
+
+/* From the left edge to the right edge, wider than the rest of the notes. */
+.lab .notes .pseudocode {
+  max-width: none;
+}
+
+.code-comment {
+  color: var(--ink-soft);
+}
+
+/* Not above the first line. */
+.code-comment:not(:first-child) {
+  margin-top: 8px;
+}
+
+/* The same colors as on the map, see getExploredColor in drawing.js. */
+.code-dot {
+  display: inline-block;
+  width: 10px;
+  height: 10px;
+  margin-left: 6px;
+  border-radius: 50%;
+}
+
+.code-dot.from-a {
+  background: hsl(176 72% 42%);
+}
+
+.code-dot.from-b {
+  background: hsl(28 90% 48%);
+}
+
+.code-dot.route {
+  background: var(--path);
+}
+
+.lab .notes h2 {
+  margin-top: 0;
+}
+
+.lab .notes h3 {
+  margin-top: 22px;
+}
+
+.lab .choice-group {
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 6px;
+  margin-bottom: 20px;
+}
+
+.big-number {
+  margin-top: 16px;
+  font-variant-numeric: tabular-nums;
+}
+
+.big-number strong {
+  font-size: 2.25rem;
+  font-weight: 800;
+  line-height: 1.1;
+}
+
+.city-page .bar {
+  display: block;
+  float: none;
+  width: 100%;
+  margin: 6px 0 0;
+  background: color-mix(in srgb, var(--rule) 45%, transparent);
+}
+
+.clock {
+  font-size: 1.25rem;
+}
+
+.clock span {
+  display: block;
+  font-size: 3.25rem;
+  font-weight: 800;
+  line-height: 1;
+  font-variant-numeric: tabular-nums;
+}
+
+.closed-streets {
+  margin-bottom: 14px;
+}
+
+.closed-streets ul,
+.street-bars {
+  margin: 8px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.closed-streets li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 4px 0;
+  font-weight: 600;
+}
+
+.street-bars button {
+  display: grid;
+  grid-template-columns: 1fr auto auto;
+  gap: 2px 12px;
+  width: 100%;
+  min-height: 0;
+  padding: 5px 0 7px;
+  border: 0;
+  border-radius: 0;
+  text-align: left;
+  white-space: normal;
+  font-variant-numeric: tabular-nums;
+}
+
+.close-label {
+  padding: 0 8px;
+  border: 1px solid var(--rule);
+  border-radius: 4px;
+  font-size: 0.875rem;
+}
+
+.street-bars button:hover:enabled .close-label {
+  border-color: var(--ink);
+  color: var(--paper);
+  background: var(--ink);
+}
+
+.street-bars + .hint {
+  margin-top: 16px;
+}
+
+.street-bar {
+  grid-column: 1 / -1;
+  height: 5px;
+  background: var(--path);
+}
+
+/* ---------- Race ---------- */
+
+.race {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+
+.race section {
+  padding-bottom: 14px;
+}
+
+.race section + section {
+  border-left: 1px solid var(--rule);
+}
+
+.race h2,
+.race .big-number {
+  margin: 0;
+  padding: 8px 20px;
+}
+
+.race .bar {
+  width: calc(100% - 40px);
+  margin: 0 20px;
+}
+
+.race .step-text {
+  max-width: 270px;
+  font-size: 0.9375rem;
+}
+
+.race-result {
+  padding: 10px var(--gutter);
+  border-top: 1px solid var(--rule);
+  font-size: 1.125rem;
+  font-weight: 600;
+}
+
+/* ---------- How it works ---------- */
+
+.explained {
+  padding: 28px var(--gutter) 56px;
+  border-top: 1px solid var(--rule);
+}
+
+.explained ol {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 24px 48px;
+  margin-top: 18px;
+  padding-left: 1.2em;
+}
+
+.explained li::marker {
+  font-size: 1.125rem;
+  font-weight: 750;
+}
+
+.explained li p {
+  max-width: 46ch;
+}
+
+.small-print {
+  max-width: 90ch;
+  margin-top: 32px;
+  color: var(--ink-soft);
+  font-size: 0.9375rem;
+}
+
+.explained > p {
+  max-width: 75ch;
+}
+
+.explained ol + h2 {
+  margin-top: 32px;
+}
+
+/* From here on the notes are below the map, also on the "Learn" page. */
+@media (max-width: 1080px) {
+  .city-page header,
+  .lab {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+@media (max-width: 960px) {
+  .race,
+  .explained ol {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .race section + section {
+    border-top: 1px solid var(--rule);
+    border-left: 0;
+  }
+}
+
+@media (max-width: 700px) {
+  .lab .player {
+    grid-template:
+      'slider'
+      'buttons'
+      'step'
+      'speed'
+      / minmax(0, 1fr);
+  }
+
+  .view-links {
+    gap: 6px;
+  }
+
+  .view-links a {
+    flex-direction: column;
+    gap: 4px;
+    padding: 6px 4px;
+    text-align: center;
+  }
+
+  .view-links strong {
+    font-size: 0.9375rem;
+  }
+
+  .view-text {
+    display: none;
+  }
+
+  /* No space for 24 numbers: show 0, 3, 6, ... and the selected hour. */
+  .hours > :not(:nth-child(3n + 1), .selected) .hour-name {
+    visibility: hidden;
+  }
+
+  /* Wider than the bar, but still centered below it. */
+  .hour-name {
+    width: 24px;
+    margin-left: calc(50% - 12px);
+  }
+
+  .hours .selected {
+    z-index: 1;
+  }
+
+  /* As small as one bar, so they do not cover each other. */
+  .hour-bubble {
+    gap: 1px;
+    padding: 3px 2px;
+  }
+
+  .hour-bubble i {
+    width: 2px;
+    height: 2px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .waiting-bubble,
+  .waiting-steps .busy,
+  .hour-bubble i {
+    animation: none;
+  }
+
+  .waiting-steps .busy {
+    background: color-mix(in srgb, var(--path) 50%, transparent);
+  }
+}
